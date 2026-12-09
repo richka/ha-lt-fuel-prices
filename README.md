@@ -132,9 +132,11 @@ Kortelės apačioje visada matoma šaltinio nuoroda ir žyma „Neoficiali treč
 
 ## Žinomos ribos
 
-- Integracija naudoja viešai prieinamą, bet oficialiai nedokumentuotą LEA API –
-  LEA gali jį pakeisti be įspėjimo. LEA informavo, kad oficialus duomenų
-  šaltinis kuriamas; kai jis bus paskelbtas, integracija bus perjungta.
+- Integracija naudoja LEA viešą API, kurį naudoja ir oficialus LEA degalų kainų
+  žemėlapis. Jis nėra oficialiai dokumentuotas, todėl LEA gali jį pakeisti be
+  įspėjimo – taip jau įvyko 2026-12-09, kai buvo pakeistas kainų endpointas.
+  Oficialūs LEA atviri duomenys vis dar skelbiami Excel failais; jei LEA
+  paskelbs dokumentuotą API, integracija bus perjungta.
 - 98 benzino LEA neteikia – tik 95, dyzelinas ir SND.
 - Savaitgaliais ir švenčių dienomis kainos nesikeičia (rodomi paskutinės darbo
   dienos duomenys); tam skirtas „Duomenų senumas“ signalas.
