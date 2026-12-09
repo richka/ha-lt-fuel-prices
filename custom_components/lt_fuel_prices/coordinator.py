@@ -7,7 +7,6 @@ from datetime import UTC
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import (
@@ -17,17 +16,13 @@ from homeassistant.helpers.update_coordinator import (
 from homeassistant.util import dt as dt_util
 
 from .api import (
-    EnaApiAuthError,
     EnaApiConnectionError,
     EnaApiError,
-    async_discover_token,
     async_get_prices,
 )
 from .const import (
     CONF_CITY_PREFIX,
     CONF_MUNICIPALITY,
-    CONF_TOKEN,
-    CONF_TOKEN_AUTO,
     DOMAIN,
     UPDATE_INTERVAL,
 )
@@ -65,8 +60,7 @@ class EnaFuelPricesCoordinator(DataUpdateCoordinator[Snapshot]):
         self._cache = PriceCache()
         self._cache_loaded = False
         # Snapshot used by the config-entry update listener. Only a change of
-        # the municipality or of the options requires a reload; a token refresh
-        # changes data and must not rebuild the entry.
+        # the municipality or of the options requires a reload.
         self.config_snapshot = self._current_config_snapshot()
 
     def _current_config_snapshot(self) -> tuple[dict[str, object], str | None]:
@@ -82,19 +76,7 @@ class EnaFuelPricesCoordinator(DataUpdateCoordinator[Snapshot]):
         municipality: str = entry.data[CONF_MUNICIPALITY]
 
         try:
-            response = await async_get_prices(
-                self._session, entry.data[CONF_TOKEN], municipality
-            )
-        except EnaApiAuthError as err:
-            token = await self._async_resolve_new_token(err)
-            try:
-                response = await async_get_prices(self._session, token, municipality)
-            except EnaApiConnectionError as retry_err:
-                raise UpdateFailed(
-                    f"Failed to fetch LEA data: {retry_err}"
-                ) from retry_err
-            except EnaApiError as retry_err:
-                raise UpdateFailed(str(retry_err)) from retry_err
+            response = await async_get_prices(self._session, municipality)
         except EnaApiConnectionError as err:
             raise UpdateFailed(f"Failed to fetch LEA data: {err}") from err
         except EnaApiError as err:
@@ -130,24 +112,3 @@ class EnaFuelPricesCoordinator(DataUpdateCoordinator[Snapshot]):
             await self._store.async_save(self._cache.as_dict())
         except (OSError, ValueError) as err:  # pragma: no cover - disk issues
             _LOGGER.warning("Could not save the price cache: %s", err)
-
-    async def _async_resolve_new_token(self, auth_error: Exception) -> str:
-        """Discover a fresh token when the stored one was rejected."""
-        if not self.config_entry.data.get(CONF_TOKEN_AUTO):
-            raise ConfigEntryAuthFailed(
-                "LEA rejected the provided access token"
-            ) from auth_error
-
-        try:
-            token = await async_discover_token(self._session)
-        except EnaApiError as err:
-            raise ConfigEntryAuthFailed(
-                "Could not discover a new LEA access token"
-            ) from err
-
-        _LOGGER.info("Automatically refreshed the LEA API access token")
-        self.hass.config_entries.async_update_entry(
-            self.config_entry,
-            data={**self.config_entry.data, CONF_TOKEN: token},
-        )
-        return token

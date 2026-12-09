@@ -49,8 +49,7 @@ bei kortelę.
   (diagnostika).
 - Pasirinktinai – atskiri sensoriai pasirinktoms degalinėms. Režimas „Visoms
   degalinėms“ virš 40 degalinių prašo papildomo patvirtinimo.
-- Prieigos raktas paprastai gaunamas automatiškai iš LEA svetainės; jei
-  nepavyksta, integracija paprašo jo atnaujinti.
+- Nereikia prieigos rakto – LEA duomenys imami iš viešo API.
 - Kai LEA nepaskelbia kainų, integracija kurį laiką rodo paskutines žinomas
   kainas (iki 7 dienų) ir atskirai fiksuoja tikrą atnaujinimo laiką.
 - Sąsaja ir sensorių pavadinimai išversti į lietuvių ir anglų kalbas.
@@ -75,11 +74,10 @@ bei kortelę.
    Lietoje**.
 <!-- ha-marketplace:exclude-end -->
 
-4. Palikite „Gauti prieigos raktą automatiškai“ įjungtą (rekomenduojama).
-5. Pasirinkite savivaldybę ir (nebūtinai) miesto filtrą.
-6. Jei reikia atskirų degalinių sensorių: integracijos **Konfigūruoti** →
+4. Pasirinkite savivaldybę ir (nebūtinai) miesto filtrą.
+5. Jei reikia atskirų degalinių sensorių: integracijos **Konfigūruoti** →
    „Stebimos degalinės“.
-7. Savivaldybei pakeisti: integracijos meniu → **Rekonfigūruoti**. Pakeitus
+6. Savivaldybei pakeisti: integracijos meniu → **Rekonfigūruoti**. Pakeitus
    savivaldybę, miesto filtras ir degalinių sensoriai išvalomi.
 
 ## Kortelė
@@ -134,9 +132,9 @@ Kortelės apačioje visada matoma šaltinio nuoroda ir žyma „Neoficiali treč
 
 ## Žinomos ribos
 
-- Integracija naudoja viešai prieinamą, bet oficialiai nepaskelbtą LEA duomenų
-  šaltinį – LEA gali jį pakeisti be įspėjimo. LEA informavo, kad oficialus
-  duomenų šaltinis kuriamas; kai jis bus paskelbtas, integracija bus perjungta.
+- Integracija naudoja viešai prieinamą, bet oficialiai nedokumentuotą LEA API –
+  LEA gali jį pakeisti be įspėjimo. LEA informavo, kad oficialus duomenų
+  šaltinis kuriamas; kai jis bus paskelbtas, integracija bus perjungta.
 - 98 benzino LEA neteikia – tik 95, dyzelinas ir SND.
 - Savaitgaliais ir švenčių dienomis kainos nesikeičia (rodomi paskutinės darbo
   dienos duomenys); tam skirtas „Duomenų senumas“ signalas.

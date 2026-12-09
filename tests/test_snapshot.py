@@ -19,7 +19,7 @@ from custom_components.lt_fuel_prices.snapshot import (
     parse_updated_at,
     suggest_city_prefix,
 )
-from tests.helpers import MUNICIPALITY, ROWS, UPDATED_AT
+from tests.helpers import MUNICIPALITY, ROWS, UPDATED_AT, row
 
 
 def test_parse_updated_at_naive_uses_lea_timezone():
@@ -114,6 +114,31 @@ def test_build_snapshot_groups_stations():
     assert neste.short_address == "Vilkaviškio g. 61D"
 
     assert by_brand["Saurida"].prices == {}
+
+
+def test_build_snapshot_keeps_two_brands_at_one_address():
+    """Two companies at the same address are separate stations."""
+    rows = [
+        row("Dujovita", "Kaunas, Jonavos g. 110, 44136", "snd", "0.970"),
+        row(
+            "Neste Jonavos",
+            "Kaunas, Jonavos g. 110, 44136",
+            "benzinas_95",
+            "1.619",
+        ),
+    ]
+    snapshot = build_snapshot(
+        rows,
+        municipality="Kauno m. sav.",
+        city_prefix=None,
+        updated_at=UPDATED_AT,
+    )
+
+    assert len(snapshot.stations) == 2
+    assert {station.brand for station in snapshot.stations} == {
+        "Dujovita",
+        "Neste",
+    }
 
 
 def test_build_snapshot_without_city_filter():

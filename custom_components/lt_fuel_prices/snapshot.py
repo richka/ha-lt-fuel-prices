@@ -181,22 +181,20 @@ def build_snapshot(
     updated_at: Any,
 ) -> Snapshot:
     """Group raw API rows into a snapshot of stations."""
-    grouped: dict[str, dict[str, Any]] = {}
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
     for row in rows:
         address = normalize_text(row.get("address"))
         if not address:
             continue
-        entry = grouped.setdefault(
-            address,
-            {"name": normalize_text(row.get("gas_station_name")), "prices": {}},
-        )
+        name = normalize_text(row.get("gas_station_name"))
+        entry = grouped.setdefault((name, address), {"name": name, "prices": {}})
         fuel = row.get("fuel_type")
         if fuel:
             entry["prices"][str(fuel)] = parse_price(row.get("price"))
 
     prefix = (city_prefix or "").strip().lower()
     stations: list[Station] = []
-    for address, entry in grouped.items():
+    for (_name, address), entry in grouped.items():
         if prefix and not address.lower().startswith(prefix):
             continue
         brand = normalize_brand(entry["name"])

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
@@ -20,20 +19,13 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
-    TextSelector,
-    TextSelectorConfig,
-    TextSelectorType,
 )
 
 from .api import (
-    EnaApiAuthError,
     EnaApiConnectionError,
     EnaApiError,
-    async_discover_token,
     async_get_municipalities,
     async_get_prices,
-    async_validate_token,
-    normalize_token,
 )
 from .const import (
     ALL_STATIONS_WARNING_THRESHOLD,
@@ -42,8 +34,6 @@ from .const import (
     CONF_MUNICIPALITY,
     CONF_STATIONS,
     CONF_STATIONS_MODE,
-    CONF_TOKEN,
-    CONF_TOKEN_AUTO,
     DOMAIN,
     STATIONS_MODE_ALL,
     STATIONS_MODE_NONE,
@@ -52,8 +42,6 @@ from .const import (
 from .snapshot import build_snapshot, count_stations, suggest_city_prefix
 
 _LOGGER = logging.getLogger(__name__)
-
-TOKEN_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
 
 class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -64,12 +52,9 @@ class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         """Initialize the flow."""
         self._session = None
-        self._token = ""
-        self._token_auto = True
         self._municipality = ""
         self._municipalities: list[str] = []
         self._rows: list[dict[str, Any]] = []
-        self._updated_at: str | None = None
 
     @property
     def session(self):
@@ -84,65 +69,27 @@ class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask whether the token should be fetched automatically."""
+        """Pick a municipality; the LEA data source needs no credentials."""
+        if user_input is not None and CONF_MUNICIPALITY in user_input:
+            return await self.async_step_municipality(user_input)
+
         errors: dict[str, str] = {}
-
-        if user_input is not None:
-            self._token_auto = bool(user_input[CONF_TOKEN_AUTO])
-            if not self._token_auto:
-                return await self.async_step_token()
+        if not self._municipalities:
             try:
-                self._token = await async_discover_token(self.session)
-                self._municipalities = await async_get_municipalities(
-                    self.session, self._token
-                )
-            except EnaApiAuthError:
-                errors["base"] = "invalid_auth"
-            except EnaApiConnectionError:
-                errors["base"] = "cannot_connect"
-            except EnaApiError:
-                errors["base"] = "token_not_found"
-            else:
-                return await self.async_step_municipality()
-
-        return self.async_show_form(
-            step_id="user",
-            data_schema=vol.Schema(
-                {vol.Required(CONF_TOKEN_AUTO, default=True): bool}
-            ),
-            description_placeholders={
-                "source_url": "https://degalukainos.ena.lt/"
-            },
-            errors=errors,
-        )
-
-    async def async_step_token(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Ask for a manually obtained bearer token."""
-        errors: dict[str, str] = {}
-
-        if user_input is not None:
-            token = normalize_token(user_input[CONF_TOKEN])
-            try:
-                await async_validate_token(self.session, token)
-                municipalities = await async_get_municipalities(self.session, token)
-            except EnaApiAuthError:
-                errors["base"] = "invalid_auth"
+                self._municipalities = await async_get_municipalities(self.session)
             except EnaApiConnectionError:
                 errors["base"] = "cannot_connect"
             except EnaApiError:
                 errors["base"] = "unknown"
-            else:
-                self._token = token
-                self._municipalities = municipalities
-                return await self.async_step_municipality()
 
-        return self.async_show_form(
-            step_id="token",
-            data_schema=vol.Schema({vol.Required(CONF_TOKEN): TOKEN_SELECTOR}),
-            errors=errors,
-        )
+        if errors or not self._municipalities:
+            return self.async_show_form(
+                step_id="user",
+                data_schema=vol.Schema({}),
+                errors=errors or {"base": "unknown"},
+            )
+
+        return await self.async_step_municipality()
 
     async def async_step_municipality(
         self, user_input: dict[str, Any] | None = None
@@ -156,9 +103,7 @@ class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
 
             try:
-                response = await async_get_prices(
-                    self.session, self._token, self._municipality
-                )
+                response = await async_get_prices(self.session, self._municipality)
             except EnaApiConnectionError:
                 errors["base"] = "cannot_connect"
             except EnaApiError:
@@ -167,7 +112,6 @@ class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
                 if not response.rows:
                     return self.async_abort(reason="no_data")
                 self._rows = response.rows
-                self._updated_at = response.updated_at
                 return await self.async_step_city()
 
         options = [
@@ -204,11 +148,7 @@ class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 return self.async_create_entry(
                     title=prefix or self._municipality,
-                    data={
-                        CONF_TOKEN: self._token,
-                        CONF_TOKEN_AUTO: self._token_auto,
-                        CONF_MUNICIPALITY: self._municipality,
-                    },
+                    data={CONF_MUNICIPALITY: self._municipality},
                     options={
                         CONF_CITY_PREFIX: prefix,
                         CONF_STATIONS_MODE: STATIONS_MODE_NONE,
@@ -229,53 +169,6 @@ class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def async_step_reauth(
-        self, entry_data: Mapping[str, Any]
-    ) -> ConfigFlowResult:
-        """Try a silent token refresh before asking the user."""
-        entry = self._get_reauth_entry()
-
-        if entry.data.get(CONF_TOKEN_AUTO):
-            try:
-                token = await async_discover_token(self.session)
-                await async_validate_token(self.session, token)
-            except EnaApiError:
-                _LOGGER.debug("Silent LEA token refresh failed, asking the user")
-            else:
-                return self.async_update_reload_and_abort(
-                    entry, data_updates={CONF_TOKEN: token}
-                )
-
-        return await self.async_step_reauth_confirm()
-
-    async def async_step_reauth_confirm(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Ask for a new bearer token."""
-        errors: dict[str, str] = {}
-
-        if user_input is not None:
-            token = normalize_token(user_input[CONF_TOKEN])
-            try:
-                await async_validate_token(self.session, token)
-            except EnaApiAuthError:
-                errors["base"] = "invalid_auth"
-            except EnaApiConnectionError:
-                errors["base"] = "cannot_connect"
-            except EnaApiError:
-                errors["base"] = "unknown"
-            else:
-                return self.async_update_reload_and_abort(
-                    self._get_reauth_entry(),
-                    data_updates={CONF_TOKEN: token, CONF_TOKEN_AUTO: False},
-                )
-
-        return self.async_show_form(
-            step_id="reauth_confirm",
-            data_schema=vol.Schema({vol.Required(CONF_TOKEN): TOKEN_SELECTOR}),
-            errors=errors,
-        )
-
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -285,11 +178,7 @@ class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if not self._municipalities:
             try:
-                self._municipalities = await async_get_municipalities(
-                    self.session, entry.data[CONF_TOKEN]
-                )
-            except EnaApiAuthError:
-                errors["base"] = "invalid_auth"
+                self._municipalities = await async_get_municipalities(self.session)
             except EnaApiConnectionError:
                 errors["base"] = "cannot_connect"
             except EnaApiError:
@@ -304,11 +193,7 @@ class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_abort(reason="already_configured")
 
             try:
-                response = await async_get_prices(
-                    self.session, entry.data[CONF_TOKEN], municipality
-                )
-            except EnaApiAuthError:
-                errors["base"] = "invalid_auth"
+                response = await async_get_prices(self.session, municipality)
             except EnaApiConnectionError:
                 errors["base"] = "cannot_connect"
             except EnaApiError:
@@ -388,7 +273,6 @@ class EnaFuelPricesOptionsFlow(OptionsFlow):
         try:
             response = await async_get_prices(
                 async_get_clientsession(self.hass),
-                self.config_entry.data[CONF_TOKEN],
                 self.config_entry.data[CONF_MUNICIPALITY],
             )
         except EnaApiError as err:

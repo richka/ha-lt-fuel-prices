@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import patch
 
-from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_RECONFIGURE, SOURCE_USER
+from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.lt_fuel_prices.api import PricesResponse
 from custom_components.lt_fuel_prices.const import (
     CONF_CITY_PREFIX,
     CONF_CONFIRM,
     CONF_MUNICIPALITY,
     CONF_STATIONS,
     CONF_STATIONS_MODE,
-    CONF_TOKEN,
-    CONF_TOKEN_AUTO,
     DOMAIN,
     STATIONS_MODE_ALL,
     STATIONS_MODE_NONE,
@@ -24,16 +24,11 @@ from custom_components.lt_fuel_prices.const import (
 from tests.helpers import (
     MUNICIPALITY,
     ROWS,
-    TOKEN,
-    WEBSITE,
     entry_data,
     entry_options,
-    latest_url,
-    mock_token_discovery,
     prices_payload,
     prices_url,
     row,
-    validate_url,
 )
 
 
@@ -43,19 +38,11 @@ async def _start_user_flow(hass):
     )
 
 
-async def test_auto_token_flow(hass, aioclient_mock):
-    """The token is discovered and the entry is created with a city filter."""
-    mock_token_discovery(aioclient_mock)
-    aioclient_mock.get(latest_url(), json=prices_payload())
+async def test_user_flow_creates_entry(hass, aioclient_mock):
+    """The public data source needs no token; the entry gets a city filter."""
     aioclient_mock.get(prices_url(), json=prices_payload())
 
     result = await _start_user_flow(hass)
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "user"
-
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_TOKEN_AUTO: True}
-    )
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "municipality"
 
@@ -73,11 +60,7 @@ async def test_auto_token_flow(hass, aioclient_mock):
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Marijampolė"
-    assert result["data"] == {
-        CONF_TOKEN: TOKEN,
-        CONF_TOKEN_AUTO: True,
-        CONF_MUNICIPALITY: MUNICIPALITY,
-    }
+    assert result["data"] == {CONF_MUNICIPALITY: MUNICIPALITY}
     assert result["options"] == {
         CONF_CITY_PREFIX: "Marijampolė",
         CONF_STATIONS_MODE: STATIONS_MODE_NONE,
@@ -85,56 +68,14 @@ async def test_auto_token_flow(hass, aioclient_mock):
     }
 
 
-async def test_manual_token_flow(hass, aioclient_mock):
-    """A manually pasted token is validated before continuing."""
-    aioclient_mock.get(validate_url(), json={"data": []})
-    aioclient_mock.get(latest_url(), json=prices_payload())
-    aioclient_mock.get(prices_url(), json=prices_payload())
+async def test_user_flow_connection_error(hass, aioclient_mock):
+    """A failed municipality list keeps the flow open with an error."""
+    aioclient_mock.get(prices_url(), status=500)
 
     result = await _start_user_flow(hass)
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_TOKEN_AUTO: False}
-    )
-    assert result["step_id"] == "token"
-
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_TOKEN: f"Bearer {TOKEN}"}
-    )
-    assert result["step_id"] == "municipality"
-
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_MUNICIPALITY: MUNICIPALITY}
-    )
-    assert result["step_id"] == "city"
-
-
-async def test_manual_token_rejected(hass, aioclient_mock):
-    """An invalid manual token shows an error and stays on the token step."""
-    aioclient_mock.get(validate_url(), status=401)
-
-    result = await _start_user_flow(hass)
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_TOKEN_AUTO: False}
-    )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_TOKEN: "1|nope"}
-    )
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "token"
-    assert result["errors"] == {"base": "invalid_auth"}
-
-
-async def test_auto_token_discovery_failure(hass, aioclient_mock):
-    """A changed bundle structure shows a helpful error."""
-    aioclient_mock.get(f"{WEBSITE}/", text="<html><body>maintenance</body></html>")
-
-    result = await _start_user_flow(hass)
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_TOKEN_AUTO: True}
-    )
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
-    assert result["errors"] == {"base": "token_not_found"}
+    assert result["errors"] == {"base": "cannot_connect"}
 
 
 async def test_municipality_already_configured(hass, aioclient_mock):
@@ -147,13 +88,9 @@ async def test_municipality_already_configured(hass, aioclient_mock):
         options=entry_options(),
     ).add_to_hass(hass)
 
-    mock_token_discovery(aioclient_mock)
-    aioclient_mock.get(latest_url(), json=prices_payload())
+    aioclient_mock.get(prices_url(), json=prices_payload())
 
     result = await _start_user_flow(hass)
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_TOKEN_AUTO: True}
-    )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_MUNICIPALITY: MUNICIPALITY}
     )
@@ -163,14 +100,9 @@ async def test_municipality_already_configured(hass, aioclient_mock):
 
 async def test_city_filter_without_matches(hass, aioclient_mock):
     """A filter that matches nothing is rejected."""
-    mock_token_discovery(aioclient_mock)
-    aioclient_mock.get(latest_url(), json=prices_payload())
     aioclient_mock.get(prices_url(), json=prices_payload())
 
     result = await _start_user_flow(hass)
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_TOKEN_AUTO: True}
-    )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_MUNICIPALITY: MUNICIPALITY}
     )
@@ -179,60 +111,6 @@ async def test_city_filter_without_matches(hass, aioclient_mock):
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "no_stations"}
-
-
-async def test_reauth_silent_refresh(hass, aioclient_mock):
-    """An auto-token entry refreshes itself without user interaction."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Marijampolė",
-        unique_id=MUNICIPALITY.lower(),
-        data=entry_data(**{CONF_TOKEN: "1|EXPIRED"}),
-        options=entry_options(),
-    )
-    entry.add_to_hass(hass)
-
-    mock_token_discovery(aioclient_mock)
-    aioclient_mock.get(validate_url(), json={"data": []})
-
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN,
-        context={"source": SOURCE_REAUTH, "entry_id": entry.entry_id},
-        data=entry.data,
-    )
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "reauth_successful"
-    assert entry.data[CONF_TOKEN] == TOKEN
-
-
-async def test_reauth_manual_token(hass, aioclient_mock):
-    """A manual-token entry asks for a new token."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Marijampolė",
-        unique_id=MUNICIPALITY.lower(),
-        data=entry_data(**{CONF_TOKEN: "1|EXPIRED", CONF_TOKEN_AUTO: False}),
-        options=entry_options(),
-    )
-    entry.add_to_hass(hass)
-
-    aioclient_mock.get(validate_url(), json={"data": []})
-
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN,
-        context={"source": SOURCE_REAUTH, "entry_id": entry.entry_id},
-        data=entry.data,
-    )
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "reauth_confirm"
-
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_TOKEN: TOKEN}
-    )
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "reauth_successful"
-    assert entry.data[CONF_TOKEN] == TOKEN
-    assert entry.data[CONF_TOKEN_AUTO] is False
 
 
 async def _setup_entry(hass, aioclient_mock, options: dict[str, Any]):
@@ -355,11 +233,7 @@ async def test_reconfigure_resets_city_and_stations(hass, aioclient_mock):
             municipality=new_municipality,
         )
     ]
-    aioclient_mock.get(latest_url(), json=prices_payload(rows=ROWS + new_rows))
-    aioclient_mock.get(prices_url(), json=prices_payload())
-    aioclient_mock.get(
-        prices_url(new_municipality), json=prices_payload(rows=new_rows)
-    )
+    aioclient_mock.get(prices_url(), json=prices_payload(rows=ROWS + new_rows))
 
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -412,7 +286,7 @@ async def test_reconfigure_rejects_configured_municipality(hass, aioclient_mock)
     """A municipality that already has an entry cannot be picked again."""
     new_municipality = "Vilniaus m. sav."
     aioclient_mock.get(
-        latest_url(),
+        prices_url(),
         json=prices_payload(
             rows=[
                 *ROWS,
@@ -426,7 +300,17 @@ async def test_reconfigure_rejects_configured_municipality(hass, aioclient_mock)
             ]
         ),
     )
-    entry = await _setup_entry(hass, aioclient_mock, entry_options())
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Marijampolė",
+        unique_id=MUNICIPALITY.lower(),
+        data=entry_data(),
+        options=entry_options(),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
     MockConfigEntry(
         domain=DOMAIN,
         title="Vilnius",
@@ -451,31 +335,41 @@ async def test_reconfigure_rejects_configured_municipality(hass, aioclient_mock)
 async def test_reconfigure_aborts_without_data(hass, aioclient_mock):
     """A municipality without published prices is rejected."""
     new_municipality = "Vilniaus m. sav."
-    aioclient_mock.get(
-        latest_url(),
-        json=prices_payload(
-            rows=[
-                *ROWS,
-                row(
-                    "Neste",
-                    "Vilnius, Gedimino g. 1, 01103",
-                    "benzinas_95",
-                    "1.850",
-                    municipality=new_municipality,
-                ),
-            ]
-        ),
+    aioclient_mock.get(prices_url(), json=prices_payload())
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Marijampolė",
+        unique_id=MUNICIPALITY.lower(),
+        data=entry_data(),
+        options=entry_options(),
     )
-    aioclient_mock.get(prices_url(new_municipality), json=prices_payload(rows=[]))
-    entry = await _setup_entry(hass, aioclient_mock, entry_options())
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN,
-        context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
-    )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_MUNICIPALITY: new_municipality}
-    )
+    async def fake_municipalities(session):
+        return [MUNICIPALITY, new_municipality]
+
+    async def fake_prices(session, municipality):
+        return PricesResponse(rows=[], updated_at=None)
+
+    with (
+        patch(
+            "custom_components.lt_fuel_prices.config_flow.async_get_municipalities",
+            side_effect=fake_municipalities,
+        ),
+        patch(
+            "custom_components.lt_fuel_prices.config_flow.async_get_prices",
+            side_effect=fake_prices,
+        ),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_MUNICIPALITY: new_municipality}
+        )
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "no_data"

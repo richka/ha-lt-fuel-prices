@@ -71,6 +71,6 @@ async def _async_update_listener(
         dict(entry.options),
         entry.data.get(CONF_MUNICIPALITY),
     ):
-        # A token refresh updates entry.data; it must not rebuild the entry.
+        # A data-only change does not need the entry to be rebuilt.
         return
     await hass.config_entries.async_reload(entry.entry_id)

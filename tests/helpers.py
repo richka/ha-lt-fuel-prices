@@ -4,32 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from yarl import URL
-
 from custom_components.lt_fuel_prices.const import (
     API_BASE_URL,
     CONF_CITY_PREFIX,
     CONF_MUNICIPALITY,
     CONF_STATIONS,
     CONF_STATIONS_MODE,
-    CONF_TOKEN,
-    CONF_TOKEN_AUTO,
     STATIONS_MODE_NONE,
-    WEB_URL,
 )
 
 MUNICIPALITY = "Marijampolės sav."
-TOKEN = "1|TESTTOKEN"
-UPDATED_AT = "2026-11-10 10:00:00"
-WEBSITE = WEB_URL
-
-DISCOVER_HTML = (
-    '<script type="module" crossorigin src="./assets/index-TEST.js"></script>'
-)
-DISCOVER_INDEX_JS = 'const bundle = "./FuelPriceSiteApp-TEST.js";'
-DISCOVER_APP_JS = (
-    'ii={apiBase:"https://api-degalukainos.ena.lt/api/v1",token:"1|TESTTOKEN"}'
-)
+UPDATED_AT = "2026-12-09 10:00:00"
 
 
 def row(
@@ -87,52 +72,42 @@ def prices_payload(
     rows: list[dict[str, Any]] | None = None,
     updated_at: str | None = UPDATED_AT,
 ) -> dict[str, Any]:
-    """Build a prices API payload."""
+    """Build a prices API payload in the public endpoint's shape."""
     data = ROWS if rows is None else rows
-    return {
-        "data": data,
-        "meta": {"total": len(data), "per_page": 100, "current_page": 1},
-        "last_updated": updated_at,
-    }
+    stations: dict[str, dict[str, Any]] = {}
+    for api_row in data:
+        address = api_row.get("address")
+        if not address:
+            continue
+        station = stations.setdefault(
+            address,
+            {
+                "gas_station_name": api_row.get("gas_station_name"),
+                "municipality": api_row.get("municipality", MUNICIPALITY),
+                "address": address,
+                "fuel_types": [],
+                "prices": {},
+            },
+        )
+        fuel = api_row.get("fuel_type")
+        if fuel:
+            if fuel not in station["fuel_types"]:
+                station["fuel_types"].append(fuel)
+            station["prices"][fuel] = {
+                "price": api_row.get("price"),
+                "submitted_at": updated_at,
+            }
+    return {"data": list(stations.values())}
 
 
 def prices_url(municipality: str = MUNICIPALITY) -> str:
-    """Return the URL the integration uses for municipal prices."""
-    return str(
-        URL(f"{API_BASE_URL}/read/prices").with_query(
-            {"municipality": municipality}
-        )
-    )
-
-
-def latest_url() -> str:
-    """Return the latest prices URL."""
-    return f"{API_BASE_URL}/read/prices/latest"
-
-
-def validate_url() -> str:
-    """Return the URL used to validate a token."""
-    return str(
-        URL(f"{API_BASE_URL}/read/prices").with_query({"per_page": 1})
-    )
-
-
-def mock_token_discovery(aioclient_mock) -> None:
-    """Register the three requests used to scrape a token."""
-    aioclient_mock.get(f"{WEB_URL}/", text=DISCOVER_HTML)
-    aioclient_mock.get(f"{WEB_URL}/assets/index-TEST.js", text=DISCOVER_INDEX_JS)
-    aioclient_mock.get(
-        f"{WEB_URL}/assets/FuelPriceSiteApp-TEST.js", text=DISCOVER_APP_JS
-    )
+    """Return the public prices URL used by the integration."""
+    return f"{API_BASE_URL}/public/prices/latest"
 
 
 def entry_data(**overrides: Any) -> dict[str, Any]:
     """Build config entry data."""
-    data = {
-        CONF_TOKEN: TOKEN,
-        CONF_TOKEN_AUTO: True,
-        CONF_MUNICIPALITY: MUNICIPALITY,
-    }
+    data = {CONF_MUNICIPALITY: MUNICIPALITY}
     data.update(overrides)
     return data
 

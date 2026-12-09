@@ -3,17 +3,7 @@
     "step": {
       "user": {
         "title": "Degalų kainos Lietuvoje",
-        "description": "Integracija naudoja tą patį duomenų šaltinį kaip oficialus Lietuvos energetikos agentūros (LEA) degalų kainų žemėlapis. Prieigos raktą galima gauti automatiškai iš LEA svetainės. Duomenų šaltinis – Lietuvos energetikos agentūra (LEA), {source_url}. Pirminiai degalų kainų duomenų teikėjai – degalines valdančios įmonės. Tai nepriklausoma trečiosios šalies sukurta integracija. Už jos veikimą, duomenų nuskaitymą, atnaujinimą ir atvaizdavimą integracijoje atsako jos kūrėjas. LEA šios integracijos nekuria ir neadministruoja.",
-        "data": {
-          "token_auto": "Gauti prieigos raktą automatiškai"
-        }
-      },
-      "token": {
-        "title": "Prieigos raktas",
-        "description": "Įklijuokite prieigos raktą. Jį galima rasti LEA svetainėje, tačiau dažniausiai jo ieškoti nereikia – integracija jį gauna automatiškai.",
-        "data": {
-          "token": "Prieigos raktas"
-        }
+        "description": "Integracija naudoja tą patį duomenų šaltinį kaip oficialus Lietuvos energetikos agentūros (LEA) degalų kainų žemėlapis. Duomenų šaltinis – Lietuvos energetikos agentūra (LEA), {source_url}. Pirminiai degalų kainų duomenų teikėjai – degalines valdančios įmonės. Tai nepriklausoma trečiosios šalies sukurta integracija. Už jos veikimą, duomenų nuskaitymą, atnaujinimą ir atvaizdavimą integracijoje atsako jos kūrėjas. LEA šios integracijos nekuria ir neadministruoja."
       },
       "municipality": {
         "title": "Savivaldybė",
@@ -28,13 +18,6 @@
           "city_prefix": "Miesto filtras (adreso pradžia, nebūtina)"
         }
       },
-      "reauth_confirm": {
-        "title": "Atnaujinti prieigos raktą",
-        "description": "LEA nepriėmė išsaugoto prieigos rakto. Įklijuokite naują.",
-        "data": {
-          "token": "Prieigos raktas"
-        }
-      },
       "reconfigure": {
         "title": "Pakeisti savivaldybę",
         "description": "Dabartinė savivaldybė: {current} — ją pakeitus, bus išvalytas miesto filtras ir degalinių sensoriai, nes jie priklauso ankstesnei savivaldybei.",
@@ -45,15 +28,11 @@
     },
     "error": {
       "cannot_connect": "Nepavyko prisijungti prie LEA duomenų šaltinio.",
-      "invalid_auth": "Neteisingas arba pasibaigęs prieigos raktas.",
-      "token_not_found": "Nepavyko automatiškai rasti prieigos rakto. Įveskite jį rankiniu būdu.",
       "unknown": "Įvyko nežinoma klaida.",
       "no_stations": "Pagal šį filtrą nerasta nė vienos degalinės."
     },
     "abort": {
       "already_configured": "Ši savivaldybė jau pridėta.",
-      "reauth_successful": "Prieigos raktas atnaujintas.",
-      "reauth_failed": "Nepavyko atnaujinti prieigos rakto.",
       "reconfigure_successful": "Konfigūracija atnaujinta.",
       "no_data": "Pasirinktoje savivaldybėje LEA šiuo metu neskelbia degalų kainų."
     }

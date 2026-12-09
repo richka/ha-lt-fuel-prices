@@ -113,7 +113,7 @@ async def test_diagnostic_sensors(hass: HomeAssistant, aioclient_mock) -> None:
 
     updated = hass.states.get("sensor.marijampole_paskutini_karta_atnaujinta")
     assert updated is not None
-    assert updated.state.startswith("2026-11-10")
+    assert updated.state.startswith("2026-12-09")
     assert updated.attributes["device_class"] == "timestamp"
 
     registry = er.async_get(hass)
@@ -231,7 +231,7 @@ async def test_stale_binary_sensor(
     hass: HomeAssistant, aioclient_mock, freezer
 ) -> None:
     """The problem sensor reflects the age of the published data."""
-    freezer.move_to("2026-11-10T12:00:00+00:00")
+    freezer.move_to("2026-12-09T12:00:00+00:00")
     await _setup_entry(hass, aioclient_mock)
 
     state = hass.states.get("binary_sensor.marijampole_duomenys_pasene")
@@ -243,7 +243,7 @@ async def test_stale_binary_sensor_old_data(
     hass: HomeAssistant, aioclient_mock, freezer
 ) -> None:
     """Old data turns the problem sensor on."""
-    freezer.move_to("2026-11-20T12:00:00+00:00")
+    freezer.move_to("2026-12-20T12:00:00+00:00")
     await _setup_entry(hass, aioclient_mock)
 
     state = hass.states.get("binary_sensor.marijampole_duomenys_pasene")

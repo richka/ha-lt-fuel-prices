@@ -3,17 +3,7 @@
     "step": {
       "user": {
         "title": "Fuel prices in Lithuania",
-        "description": "This integration uses the same data source as the official fuel price map of the Lithuanian Energy Agency (LEA). The access token can be discovered automatically from the LEA website. Data source – the Lithuanian Energy Agency (LEA), {source_url}. Primary fuel price data providers – the companies operating the stations. This is an independent third-party integration. Its author is responsible for its operation, data retrieval, updating and display. LEA does not create or administer this integration.",
-        "data": {
-          "token_auto": "Discover the access token automatically"
-        }
-      },
-      "token": {
-        "title": "Access token",
-        "description": "Paste the access token. It can be found on the LEA website, but usually you do not need to look for it – the integration discovers it automatically.",
-        "data": {
-          "token": "Access token"
-        }
+        "description": "This integration uses the same data source as the official fuel price map of the Lithuanian Energy Agency (LEA). Data source – the Lithuanian Energy Agency (LEA), {source_url}. Primary fuel price data providers – the companies operating the stations. This is an independent third-party integration. Its author is responsible for its operation, data retrieval, updating and display. LEA does not create or administer this integration."
       },
       "municipality": {
         "title": "Municipality",
@@ -28,13 +18,6 @@
           "city_prefix": "City filter (address prefix, optional)"
         }
       },
-      "reauth_confirm": {
-        "title": "Update the access token",
-        "description": "LEA rejected the stored access token. Paste a new one.",
-        "data": {
-          "token": "Access token"
-        }
-      },
       "reconfigure": {
         "title": "Change the municipality",
         "description": "Current municipality: {current} — changing it clears the city filter and the station sensors, because they belong to the previous municipality.",
@@ -45,15 +28,11 @@
     },
     "error": {
       "cannot_connect": "Could not reach the LEA data source.",
-      "invalid_auth": "The access token is invalid or has expired.",
-      "token_not_found": "The access token could not be discovered automatically. Enter it manually.",
       "unknown": "An unknown error occurred.",
       "no_stations": "No stations match this filter."
     },
     "abort": {
       "already_configured": "This municipality has already been added.",
-      "reauth_successful": "Access token updated.",
-      "reauth_failed": "Could not update the access token.",
       "reconfigure_successful": "Configuration updated.",
       "no_data": "LEA currently publishes no fuel prices for the selected municipality."
     }

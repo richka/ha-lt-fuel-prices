@@ -1,4 +1,4 @@
-"""Tests for the LEA API client."""
+"""Tests for the LEA public API client."""
 
 from __future__ import annotations
 
@@ -6,83 +6,87 @@ import pytest
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from custom_components.lt_fuel_prices.api import (
-    EnaApiAuthError,
     EnaApiConnectionError,
-    EnaApiError,
-    async_discover_token,
     async_get_municipalities,
     async_get_prices,
-    async_validate_token,
-    normalize_token,
 )
 from tests.helpers import (
-    DISCOVER_HTML,
-    DISCOVER_INDEX_JS,
     MUNICIPALITY,
     ROWS,
-    TOKEN,
     UPDATED_AT,
-    WEBSITE,
-    latest_url,
-    mock_token_discovery,
     prices_payload,
     prices_url,
-    validate_url,
+    row,
 )
-
-
-def test_normalize_token():
-    """A pasted token may include the Bearer prefix."""
-    assert normalize_token("1|abc") == "1|abc"
-    assert normalize_token("Bearer 1|abc") == "1|abc"
-    assert normalize_token("  bearer   1|abc  ") == "1|abc"
-
-
-async def test_discover_token(hass, aioclient_mock):
-    """The token is scraped from the public web app bundle."""
-    mock_token_discovery(aioclient_mock)
-    session = async_get_clientsession(hass)
-    assert await async_discover_token(session) == TOKEN
-
-
-async def test_discover_token_missing_bundle(hass, aioclient_mock):
-    """An unexpected page raises a clean API error."""
-    aioclient_mock.get(f"{WEBSITE}/", text="<html><body>maintenance</body></html>")
-    session = async_get_clientsession(hass)
-    with pytest.raises(EnaApiError):
-        await async_discover_token(session)
-
-
-async def test_discover_token_missing_token(hass, aioclient_mock):
-    """A bundle without a token raises a clean API error."""
-    aioclient_mock.get(f"{WEBSITE}/", text=DISCOVER_HTML)
-    aioclient_mock.get(f"{WEBSITE}/assets/index-TEST.js", text=DISCOVER_INDEX_JS)
-    aioclient_mock.get(
-        f"{WEBSITE}/assets/FuelPriceSiteApp-TEST.js", text="no token here"
-    )
-    session = async_get_clientsession(hass)
-    with pytest.raises(EnaApiError):
-        await async_discover_token(session)
 
 
 async def test_get_prices(hass, aioclient_mock):
-    """Price rows and the update timestamp are returned."""
+    """Price rows and the latest submission time are returned."""
     aioclient_mock.get(prices_url(), json=prices_payload())
     session = async_get_clientsession(hass)
 
-    response = await async_get_prices(session, TOKEN, MUNICIPALITY)
+    response = await async_get_prices(session, MUNICIPALITY)
 
     assert response.rows == ROWS
-    assert response.updated_at == UPDATED_AT
+    assert response.updated_at == "2026-12-09T10:00:00+02:00"
 
 
-async def test_get_prices_unauthorized(hass, aioclient_mock):
-    """401 responses turn into an auth error."""
-    aioclient_mock.get(prices_url(), status=401)
+async def test_get_prices_filters_municipality(hass, aioclient_mock):
+    """Only the requested municipality's stations are returned."""
+    rows = [
+        row(
+            "Neste",
+            "Vilnius, A. g. 1",
+            "benzinas_95",
+            "1.800",
+            municipality="Vilniaus m. sav.",
+        ),
+        row("Neste", "Marijampolė, B. g. 2", "benzinas_95", "1.700"),
+    ]
+    aioclient_mock.get(prices_url(), json=prices_payload(rows=rows))
     session = async_get_clientsession(hass)
 
-    with pytest.raises(EnaApiAuthError):
-        await async_get_prices(session, TOKEN, MUNICIPALITY)
+    response = await async_get_prices(session, MUNICIPALITY)
+
+    assert [api_row["address"] for api_row in response.rows] == [
+        "Marijampolė, B. g. 2"
+    ]
+
+
+async def test_get_prices_uses_latest_submitted_at(hass, aioclient_mock):
+    """The update timestamp is the newest price submission."""
+    payload = {
+        "data": [
+            {
+                "gas_station_name": "Neste",
+                "municipality": MUNICIPALITY,
+                "address": "Marijampolė, A. g. 1",
+                "prices": {
+                    "benzinas_95": {
+                        "price": 1.8,
+                        "submitted_at": UPDATED_AT,
+                    }
+                },
+            },
+            {
+                "gas_station_name": "Alauša",
+                "municipality": MUNICIPALITY,
+                "address": "Marijampolė, B. g. 2",
+                "prices": {
+                    "dyzelinas": {
+                        "price": 2.0,
+                        "submitted_at": "2026-12-09 16:59:36",
+                    }
+                },
+            },
+        ]
+    }
+    aioclient_mock.get(prices_url(), json=payload)
+    session = async_get_clientsession(hass)
+
+    response = await async_get_prices(session, MUNICIPALITY)
+
+    assert response.updated_at == "2026-12-09T16:59:36+02:00"
 
 
 async def test_get_prices_server_error(hass, aioclient_mock):
@@ -91,7 +95,7 @@ async def test_get_prices_server_error(hass, aioclient_mock):
     session = async_get_clientsession(hass)
 
     with pytest.raises(EnaApiConnectionError):
-        await async_get_prices(session, TOKEN, MUNICIPALITY)
+        await async_get_prices(session, MUNICIPALITY)
 
 
 async def test_get_prices_invalid_payload(hass, aioclient_mock):
@@ -100,40 +104,39 @@ async def test_get_prices_invalid_payload(hass, aioclient_mock):
     session = async_get_clientsession(hass)
 
     with pytest.raises(EnaApiConnectionError):
-        await async_get_prices(session, TOKEN, MUNICIPALITY)
+        await async_get_prices(session, MUNICIPALITY)
 
 
 async def test_get_municipalities(hass, aioclient_mock):
     """Municipalities are de-duplicated and sorted."""
     rows = [
-        {"municipality": "Vilniaus m. sav.", "fuel_type": "dyzelinas", "price": "2.1"},
-        {"municipality": "Kauno m. sav.", "fuel_type": "dyzelinas", "price": "2.1"},
-        {
-            "municipality": "Vilniaus m. sav.",
-            "fuel_type": "benzinas_95",
-            "price": "1.8",
-        },
-        {"municipality": None},
+        row(
+            "Neste",
+            "Vilnius, A. g. 1",
+            "dyzelinas",
+            "2.1",
+            municipality="Vilniaus m. sav.",
+        ),
+        row(
+            "Neste",
+            "Kaunas, B. g. 1",
+            "dyzelinas",
+            "2.1",
+            municipality="Kauno m. sav.",
+        ),
+        row(
+            "Neste",
+            "Vilnius, C. g. 1",
+            "benzinas_95",
+            "1.8",
+            municipality="Vilniaus m. sav.",
+        ),
+        row("Neste", "x", "dyzelinas", "1.0", municipality=None),
     ]
-    aioclient_mock.get(latest_url(), json=prices_payload(rows=rows))
+    aioclient_mock.get(prices_url(), json=prices_payload(rows=rows))
     session = async_get_clientsession(hass)
 
-    assert await async_get_municipalities(session, TOKEN) == [
+    assert await async_get_municipalities(session) == [
         "Kauno m. sav.",
         "Vilniaus m. sav.",
     ]
-
-
-async def test_validate_token(hass, aioclient_mock):
-    """Validation uses a tiny request."""
-    aioclient_mock.get(validate_url(), json={"data": []})
-    session = async_get_clientsession(hass)
-    await async_validate_token(session, TOKEN)
-
-
-async def test_validate_token_rejected(hass, aioclient_mock):
-    """A rejected token raises an auth error."""
-    aioclient_mock.get(validate_url(), status=403)
-    session = async_get_clientsession(hass)
-    with pytest.raises(EnaApiAuthError):
-        await async_validate_token(session, "bad")
