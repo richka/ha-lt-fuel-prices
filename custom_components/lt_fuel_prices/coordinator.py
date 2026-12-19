@@ -9,10 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
-from homeassistant.helpers.update_coordinator import (
-    DataUpdateCoordinator,
-    UpdateFailed,
-)
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .api import (
@@ -60,6 +57,8 @@ class EnaFuelPricesCoordinator(DataUpdateCoordinator[Snapshot]):
         )
         self._cache = PriceCache()
         self._cache_loaded = False
+        # False while the data comes from the cache or from a failed refresh.
+        self.last_snapshot_fresh = False
         # Snapshot used by the config-entry update listener. Only a change of
         # the municipality or of the options requires a reload.
         self.config_snapshot = self._current_config_snapshot()
@@ -75,48 +74,73 @@ class EnaFuelPricesCoordinator(DataUpdateCoordinator[Snapshot]):
         """Fetch the latest prices from the LEA API."""
         entry = self.config_entry
         municipality: str = entry.data[CONF_MUNICIPALITY]
-
-        try:
-            response = await async_get_prices(self._session, municipality)
-        except EnaApiRateLimitError as err:
-            return self._keep_last_snapshot(err, err.retry_after)
-        except EnaApiConnectionError as err:
-            return self._keep_last_snapshot(err)
-        except EnaApiError as err:
-            return self._keep_last_snapshot(err)
-
-        self.update_interval = UPDATE_INTERVAL
+        city_prefix: str = entry.options.get(CONF_CITY_PREFIX, "")
 
         if not self._cache_loaded:
             await self._async_load_cache()
 
+        try:
+            response = await async_get_prices(self._session, municipality)
+        except EnaApiRateLimitError as err:
+            return self._fallback_snapshot(
+                err, municipality, city_prefix, err.retry_after
+            )
+        except EnaApiConnectionError as err:
+            return self._fallback_snapshot(err, municipality, city_prefix)
+        except EnaApiError as err:
+            return self._fallback_snapshot(err, municipality, city_prefix)
+
+        self.update_interval = UPDATE_INTERVAL
+
         snapshot = build_snapshot(
             response.rows,
             municipality=municipality,
-            city_prefix=entry.options.get(CONF_CITY_PREFIX, ""),
+            city_prefix=city_prefix,
             updated_at=response.updated_at,
         )
         effective = self._cache.apply(snapshot, dt_util.now(UTC))
         await self._async_save_cache()
+        self.last_snapshot_fresh = True
         return effective
 
-    def _keep_last_snapshot(
-        self, err: Exception, retry_after: int | None = None
+    def _fallback_snapshot(
+        self,
+        err: Exception,
+        municipality: str,
+        city_prefix: str,
+        retry_after: int | None = None,
     ) -> Snapshot:
-        """Keep the last known prices when a refresh fails.
+        """Keep the dashboard populated when a refresh fails.
 
         A temporary API error (rate limit, timeout, 5xx) must not blank every
-        dashboard. The stale sensor still reports when the data gets too old.
+        dashboard or trigger a setup retry loop. The last good snapshot is
+        served, or the persisted price cache after a restart; the stale sensor
+        still reports when the data gets too old.
         """
-        if self.data is None:
-            raise UpdateFailed(
-                f"Failed to fetch LEA data: {err}", retry_after=retry_after
-            ) from err
         if retry_after:
             self.update_interval = max(
                 UPDATE_INTERVAL, timedelta(seconds=retry_after)
             )
-        if isinstance(err, EnaApiRateLimitError):
+
+        self.last_snapshot_fresh = False
+        snapshot = self.data
+        if snapshot is None:
+            snapshot = self._cache.snapshot(
+                municipality=municipality,
+                city_prefix=city_prefix,
+                now=dt_util.now(UTC),
+            )
+        if snapshot is None:
+            snapshot = Snapshot(
+                municipality=municipality,
+                updated_at=None,
+                stations=(),
+            )
+            _LOGGER.warning(
+                "Could not fetch LEA data (%s); no cached prices available yet",
+                err,
+            )
+        elif isinstance(err, EnaApiRateLimitError):
             _LOGGER.warning(
                 "LEA API rate limit reached; keeping the last known prices "
                 "(next attempt in %s)",
@@ -127,7 +151,7 @@ class EnaFuelPricesCoordinator(DataUpdateCoordinator[Snapshot]):
                 "Could not refresh LEA data (%s); keeping the last known prices",
                 err,
             )
-        return self.data
+        return snapshot
 
     async def _async_load_cache(self) -> None:
         """Restore the last known prices from storage."""

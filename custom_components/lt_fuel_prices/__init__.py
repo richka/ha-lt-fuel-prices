@@ -32,9 +32,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnaConfigEntry) -> bool:
     await async_register_frontend(hass)
 
     # Drop station sensors that were deselected while the entry was unloaded.
-    async_remove_obsolete_station_entities(
-        hass, entry, {station.key for station in coordinator.data.stations}
-    )
+    # A cached or empty snapshot may not list every station, so only a fresh
+    # fetch is allowed to decide which station entities are obsolete.
+    if coordinator.last_snapshot_fresh:
+        async_remove_obsolete_station_entities(
+            hass, entry, {station.key for station in coordinator.data.stations}
+        )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))

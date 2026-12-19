@@ -139,7 +139,8 @@ Kortelės apačioje visada matoma šaltinio nuoroda ir žyma „Neoficiali treč
   paskelbs dokumentuotą API, integracija bus perjungta.
 - LEA API taiko užklausų limitą. Laikinas atsakymas „429 Too Many Requests“
   neužgesina sensorių: rodomos paskutinės žinomos kainos ir laikomasi serverio
-  nurodyto pakartojimo intervalo.
+  nurodyto pakartojimo intervalo. Po Home Assistant perkrovimo, jei API laikinai
+  neprieinamas, naudojamos išsaugotos paskutinės kainos.
 - 98 benzino LEA neteikia – tik 95, dyzelinas ir SND.
 - Savaitgaliais ir švenčių dienomis kainos nesikeičia (rodomi paskutinės darbo
   dienos duomenys); tam skirtas „Duomenų senumas“ signalas.

@@ -141,6 +141,37 @@ def test_build_snapshot_keeps_two_brands_at_one_address():
     }
 
 
+def test_cache_snapshot_rebuilds_stations():
+    """The persisted price cache can rebuild a snapshot without the API."""
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+    cache = PriceCache()
+    effective = cache.apply(_snapshot(None), now)
+
+    restored = cache.snapshot(
+        municipality=MUNICIPALITY, city_prefix=None, now=now
+    )
+
+    assert restored is not None
+    assert len(restored.stations) == 4
+    assert restored.average(FUEL_95) == effective.average(FUEL_95)
+    assert restored.prices_updated_at == effective.prices_updated_at
+    filtered = cache.snapshot(
+        municipality=MUNICIPALITY, city_prefix="Marijampolė", now=now
+    )
+    assert filtered is not None
+    assert len(filtered.stations) == 3
+    assert (
+        cache.snapshot(municipality=MUNICIPALITY, city_prefix="Niekur", now=now)
+        is None
+    )
+    assert (
+        cache.snapshot(
+            municipality=MUNICIPALITY, now=now + timedelta(days=8)
+        )
+        is None
+    )
+
+
 def test_build_snapshot_without_city_filter():
     """Without a city prefix all stations of the municipality are kept."""
     assert len(_snapshot(None).stations) == 5

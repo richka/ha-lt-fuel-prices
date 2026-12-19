@@ -282,6 +282,50 @@ class PriceCache:
             prices_updated_at=self._prices_updated_at,
         )
 
+    def snapshot(
+        self,
+        *,
+        municipality: str,
+        city_prefix: str | None = None,
+        now: datetime,
+    ) -> Snapshot | None:
+        """Rebuild a snapshot from the cached prices, if any are still fresh."""
+        cutoff = now - self._max_age
+        grouped: dict[str, dict[str, float]] = {}
+        for (station_key, fuel), (price, seen) in self._values.items():
+            if seen < cutoff:
+                continue
+            grouped.setdefault(station_key, {})[fuel] = price
+        if not grouped:
+            return None
+
+        prefix = (city_prefix or "").strip().lower()
+        stations: list[Station] = []
+        for key, prices in grouped.items():
+            brand, separator, address = key.partition(" - ")
+            if not separator or not address:
+                continue
+            if prefix and not address.lower().startswith(prefix):
+                continue
+            stations.append(
+                Station(
+                    key=key,
+                    name=brand,
+                    brand=brand,
+                    address=address,
+                    prices=prices,
+                )
+            )
+        if not stations:
+            return None
+        stations.sort(key=lambda station: (station.brand.lower(), station.address))
+        return Snapshot(
+            municipality=municipality,
+            updated_at=self._prices_updated_at,
+            stations=tuple(stations),
+            prices_updated_at=self._prices_updated_at,
+        )
+
     def as_dict(self) -> dict[str, Any]:
         """Serialize the cache for Home Assistant storage."""
         return {
