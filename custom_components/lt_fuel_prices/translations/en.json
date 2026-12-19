@@ -28,6 +28,7 @@
     },
     "error": {
       "cannot_connect": "Could not reach the LEA data source.",
+      "rate_limited": "LEA rate limit reached. Wait a moment and try again.",
       "unknown": "An unknown error occurred.",
       "no_stations": "No stations match this filter."
     },

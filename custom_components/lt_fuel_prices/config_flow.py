@@ -24,6 +24,7 @@ from homeassistant.helpers.selector import (
 from .api import (
     EnaApiConnectionError,
     EnaApiError,
+    EnaApiRateLimitError,
     async_get_municipalities,
     async_get_prices,
 )
@@ -79,6 +80,8 @@ class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._municipalities = await async_get_municipalities(self.session)
             except EnaApiConnectionError:
                 errors["base"] = "cannot_connect"
+            except EnaApiRateLimitError:
+                errors["base"] = "rate_limited"
             except EnaApiError:
                 errors["base"] = "unknown"
 
@@ -106,6 +109,8 @@ class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
                 response = await async_get_prices(self.session, self._municipality)
             except EnaApiConnectionError:
                 errors["base"] = "cannot_connect"
+            except EnaApiRateLimitError:
+                errors["base"] = "rate_limited"
             except EnaApiError:
                 errors["base"] = "unknown"
             else:
@@ -181,6 +186,8 @@ class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._municipalities = await async_get_municipalities(self.session)
             except EnaApiConnectionError:
                 errors["base"] = "cannot_connect"
+            except EnaApiRateLimitError:
+                errors["base"] = "rate_limited"
             except EnaApiError:
                 errors["base"] = "unknown"
 
@@ -196,6 +203,8 @@ class EnaFuelPricesConfigFlow(ConfigFlow, domain=DOMAIN):
                 response = await async_get_prices(self.session, municipality)
             except EnaApiConnectionError:
                 errors["base"] = "cannot_connect"
+            except EnaApiRateLimitError:
+                errors["base"] = "rate_limited"
             except EnaApiError:
                 errors["base"] = "unknown"
             else:

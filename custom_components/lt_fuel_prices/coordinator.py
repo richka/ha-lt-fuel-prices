@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC
+from datetime import UTC, timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 from .api import (
     EnaApiConnectionError,
     EnaApiError,
+    EnaApiRateLimitError,
     async_get_prices,
 )
 from .const import (
@@ -77,10 +78,14 @@ class EnaFuelPricesCoordinator(DataUpdateCoordinator[Snapshot]):
 
         try:
             response = await async_get_prices(self._session, municipality)
+        except EnaApiRateLimitError as err:
+            return self._keep_last_snapshot(err, err.retry_after)
         except EnaApiConnectionError as err:
-            raise UpdateFailed(f"Failed to fetch LEA data: {err}") from err
+            return self._keep_last_snapshot(err)
         except EnaApiError as err:
-            raise UpdateFailed(str(err)) from err
+            return self._keep_last_snapshot(err)
+
+        self.update_interval = UPDATE_INTERVAL
 
         if not self._cache_loaded:
             await self._async_load_cache()
@@ -94,6 +99,35 @@ class EnaFuelPricesCoordinator(DataUpdateCoordinator[Snapshot]):
         effective = self._cache.apply(snapshot, dt_util.now(UTC))
         await self._async_save_cache()
         return effective
+
+    def _keep_last_snapshot(
+        self, err: Exception, retry_after: int | None = None
+    ) -> Snapshot:
+        """Keep the last known prices when a refresh fails.
+
+        A temporary API error (rate limit, timeout, 5xx) must not blank every
+        dashboard. The stale sensor still reports when the data gets too old.
+        """
+        if self.data is None:
+            raise UpdateFailed(
+                f"Failed to fetch LEA data: {err}", retry_after=retry_after
+            ) from err
+        if retry_after:
+            self.update_interval = max(
+                UPDATE_INTERVAL, timedelta(seconds=retry_after)
+            )
+        if isinstance(err, EnaApiRateLimitError):
+            _LOGGER.warning(
+                "LEA API rate limit reached; keeping the last known prices "
+                "(next attempt in %s)",
+                self.update_interval,
+            )
+        else:
+            _LOGGER.warning(
+                "Could not refresh LEA data (%s); keeping the last known prices",
+                err,
+            )
+        return self.data
 
     async def _async_load_cache(self) -> None:
         """Restore the last known prices from storage."""

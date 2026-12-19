@@ -7,6 +7,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from custom_components.lt_fuel_prices.api import (
     EnaApiConnectionError,
+    EnaApiRateLimitError,
     async_get_municipalities,
     async_get_prices,
 )
@@ -96,6 +97,28 @@ async def test_get_prices_server_error(hass, aioclient_mock):
 
     with pytest.raises(EnaApiConnectionError):
         await async_get_prices(session, MUNICIPALITY)
+
+
+async def test_get_prices_rate_limited(hass, aioclient_mock):
+    """A 429 response carries the Retry-After delay."""
+    aioclient_mock.get(prices_url(), status=429, headers={"Retry-After": "120"})
+    session = async_get_clientsession(hass)
+
+    with pytest.raises(EnaApiRateLimitError) as exc_info:
+        await async_get_prices(session, MUNICIPALITY)
+
+    assert exc_info.value.retry_after == 120
+
+
+async def test_get_prices_rate_limited_without_retry_after(hass, aioclient_mock):
+    """A 429 without Retry-After still raises the rate limit error."""
+    aioclient_mock.get(prices_url(), status=429)
+    session = async_get_clientsession(hass)
+
+    with pytest.raises(EnaApiRateLimitError) as exc_info:
+        await async_get_prices(session, MUNICIPALITY)
+
+    assert exc_info.value.retry_after is None
 
 
 async def test_get_prices_invalid_payload(hass, aioclient_mock):

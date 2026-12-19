@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
@@ -29,6 +30,15 @@ class EnaApiError(Exception):
 
 class EnaApiConnectionError(EnaApiError):
     """The API could not be reached or returned an unexpected payload."""
+
+
+class EnaApiRateLimitError(EnaApiError):
+    """The API rate limit was exceeded (HTTP 429)."""
+
+    def __init__(self, message: str, retry_after: int | None = None) -> None:
+        """Initialize the error with an optional retry delay in seconds."""
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,8 +126,15 @@ async def _async_get_json(session: ClientSession, url: str) -> dict[str, Any]:
     headers = {"Accept": "application/json"}
     try:
         async with session.get(url, headers=headers, timeout=_TIMEOUT) as response:
+            if response.status == 429:
+                raise EnaApiRateLimitError(
+                    "LEA API rate limit reached (HTTP 429)",
+                    retry_after=_parse_retry_after(response.headers.get("Retry-After")),
+                )
             response.raise_for_status()
             payload = await response.json(content_type=None)
+    except EnaApiError:
+        raise
     except (ClientError, TimeoutError) as err:
         raise EnaApiConnectionError(str(err)) from err
     except ValueError as err:
@@ -126,3 +143,21 @@ async def _async_get_json(session: ClientSession, url: str) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise EnaApiConnectionError("Unexpected payload: not a JSON object")
     return payload
+
+
+def _parse_retry_after(value: str | None) -> int | None:
+    """Parse a Retry-After header given in seconds or as an HTTP date."""
+    if not value:
+        return None
+    value = value.strip()
+    try:
+        seconds = int(value)
+    except ValueError:
+        try:
+            when = parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        seconds = int((when - datetime.now(UTC)).total_seconds())
+    return seconds if seconds > 0 else None

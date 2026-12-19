@@ -78,6 +78,16 @@ async def test_user_flow_connection_error(hass, aioclient_mock):
     assert result["errors"] == {"base": "cannot_connect"}
 
 
+async def test_user_flow_rate_limited(hass, aioclient_mock):
+    """A 429 during municipality discovery shows a clear error."""
+    aioclient_mock.get(prices_url(), status=429)
+
+    result = await _start_user_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    assert result["errors"] == {"base": "rate_limited"}
+
+
 async def test_municipality_already_configured(hass, aioclient_mock):
     """The same municipality cannot be added twice."""
     MockConfigEntry(
